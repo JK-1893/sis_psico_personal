@@ -1,0 +1,22 @@
+services:
+  backend:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: sqlite:////app/data/sistema_psicologico.db
+      # Cambia estos valores antes de usarlo en serio
+      SECRET_KEY: cambia-esta-clave-por-una-larga-y-secreta-2026
+      PERSONAL_EMAIL: psicologia@tecnm.mx      # cuenta del psicólogo/tutor (se crea al primer arranque)
+      PERSONAL_PASSWORD: Psico#2026
+    volumes:
+      - datos:/app/data          # la base de datos se conserva aunque apagues Docker
+    ports: ["8000:8000"]         # API y documentacion en http://localhost:8000/docs
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on: [backend]
+    ports: ["5173:80"]           # pagina en http://localhost:5173
+
+volumes:
+  datos:

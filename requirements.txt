@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+pydantic
+passlib[bcrypt]
+bcrypt==4.0.1  # passlib no funciona con bcrypt 5
+python-jose[cryptography]
+psycopg2-binary
