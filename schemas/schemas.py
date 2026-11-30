@@ -1,28 +1,46 @@
-from pydantic import BaseModel, Field, field_validator
-from typing import Optional, List
+from pydantic import AfterValidator, BaseModel, Field
+from typing import Annotated, Optional, List
 from datetime import datetime
 
-# --- SCHEMAS DE USUARIO ---
 
-# 1. Datos que el alumno llena en el formulario de registro
+def _limpiar_correo(v: str) -> str:
+    v = v.strip().lower()
+    if "@" not in v or "." not in v.split("@")[-1]:
+        raise ValueError("Correo no válido")
+    return v
+
+
+Correo = Annotated[str, Field(max_length=150), AfterValidator(_limpiar_correo)]
+
+
+# --- USUARIOS ---
+
+# Datos que el alumno llena en el formulario de registro
 class RegistroAlumno(BaseModel):
     nombre: str = Field(min_length=3, max_length=150)
     no_control: str = Field(min_length=4, max_length=50)
-    email: str = Field(max_length=150)
+    email: Correo
     telefono: str = Field(min_length=7, max_length=30)
     carrera: str = Field(max_length=100)
     semestre: int = Field(ge=1, le=9)  # 1 = 1er semestre ... 9 = 9no semestre +
     password: str = Field(min_length=8, max_length=72)
 
-    @field_validator("email")
-    @classmethod
-    def email_valido(cls, v: str) -> str:
-        v = v.strip().lower()
-        if "@" not in v or "." not in v.split("@")[-1]:
-            raise ValueError("Correo no válido")
-        return v
 
-# 2. Esquema para responder al cliente (NUNCA devolvemos la contraseña hash)
+# Lo que el alumno puede actualizar de su perfil
+class ActualizarPerfil(BaseModel):
+    telefono: Optional[str] = Field(default=None, min_length=7, max_length=30)
+    semestre: Optional[int] = Field(default=None, ge=1, le=9)
+
+
+# Cuenta del personal (la crea el administrador)
+class CrearPersonal(BaseModel):
+    nombre: str = Field(min_length=3, max_length=150)
+    email: Correo
+    password: str = Field(min_length=8, max_length=72)
+    rol: str = Field(pattern="^(ORIENTADOR|ADMIN)$")
+
+
+# Lo que se devuelve de un usuario (NUNCA la contraseña)
 class UsuarioRespuesta(BaseModel):
     id: int
     no_control: str
@@ -35,43 +53,79 @@ class UsuarioRespuesta(BaseModel):
     grupo: Optional[str] = None
 
     class Config:
-        from_attributes = True  # Permite que Pydantic lea modelos de SQLAlchemy
+        from_attributes = True
 
 
-# --- SCHEMAS DE AUTENTICACIÓN (LOGIN) ---
+# --- AUTENTICACIÓN ---
 
-# Se inicia sesión con el correo institucional
 class LoginRequest(BaseModel):
     email: str
     password: str
 
-# Token JWT + datos del usuario, para que la página sepa a qué pantalla ir
 class Token(BaseModel):
     access_token: str
     token_type: str
     usuario: UsuarioRespuesta
 
 
-# --- SCHEMAS DE ENCUESTA Y RESPUESTAS ---
+# --- EVALUACIÓN ---
 
-# Cada respuesta individual con su cronómetro
 class RespuestaPreguntaCreate(BaseModel):
-    pregunta_id: int = Field(ge=1)
-    respuesta: str
-    tiempo_segundos: int = Field(ge=0)  # Tiempo que tardó en esa pregunta
+    pregunta_id: int = Field(ge=1, le=28)
+    respuesta: int = Field(ge=0, le=3)  # Nunca 0, A veces 1, Frecuentemente 2, Siempre 3
+    tiempo_segundos: int = Field(ge=0)  # tiempo que tardó en esa pregunta
 
-# El bloque completo de respuestas (el alumno sale del token, no se envía)
 class EnvioEncuestaCreate(BaseModel):
-    respuestas: List[RespuestaPreguntaCreate]
+    respuestas: List[RespuestaPreguntaCreate] = Field(min_length=28, max_length=28)
 
-class ResultadoRespuesta(BaseModel):
+class Bloque(BaseModel):
+    clave: str
+    nombre: str
+    puntaje: int
+    maximo: int
+    nivel: str
+
+class Resultado(BaseModel):
+    id: int
     puntaje_total: int
-    nivel_riesgo: str
+    puntaje_maximo: int = 81
+    nivel_riesgo: str  # 'BAJO', 'MEDIO', 'CRITICO'
     requiere_cita_obligatoria: bool
+    pide_apoyo: bool = False
+    alertas: List[str] = []
+    bloques: List[Bloque] = []
     fecha_evaluacion: Optional[datetime] = None
 
 
-# --- SCHEMAS DEL PANEL (PSICÓLOGO / TUTOR) ---
+# --- CITAS ---
+
+class CitaAlumnoCreate(BaseModel):
+    fecha_hora: datetime  # hora local, por ejemplo 2026-12-03T10:00
+    motivo: Optional[str] = Field(default=None, max_length=500)
+
+class ActualizarCita(BaseModel):
+    estado: Optional[str] = Field(default=None, pattern="^(PENDIENTE|ATENDIDA|NO_ASISTIO|CANCELADA)$")
+    orientador_id: Optional[int] = None
+    notas_confirmacion: Optional[str] = Field(default=None, max_length=1000)
+
+class CitaRespuesta(BaseModel):
+    id: int
+    fecha_hora: datetime
+    estado: str
+    origen_cita: str
+    motivo: Optional[str] = None
+    notas_confirmacion: Optional[str] = None
+    estudiante_id: int
+    estudiante_nombre: Optional[str] = None
+    estudiante_no_control: Optional[str] = None
+    estudiante_carrera: Optional[str] = None
+    estudiante_telefono: Optional[str] = None
+    orientador_id: Optional[int] = None
+    orientador_nombre: Optional[str] = None
+    nivel_riesgo: Optional[str] = None
+
+
+# --- PANEL ---
 
 class ExpedienteResumen(BaseModel):
     id: int
@@ -81,21 +135,53 @@ class ExpedienteResumen(BaseModel):
     telefono: Optional[str] = None
     carrera: Optional[str] = None
     semestre: Optional[int] = None
+    tutor_id: Optional[int] = None
+    tutor_nombre: Optional[str] = None
     nivel_riesgo: Optional[str] = None  # None = aún no contesta la evaluación
     puntaje_total: Optional[int] = None
+    pide_apoyo: bool = False
+    alertas: List[str] = []
     fecha_evaluacion: Optional[datetime] = None
+    cita_pendiente: Optional[datetime] = None
 
+class NotaCreate(BaseModel):
+    nota_clinica: str = Field(min_length=3, max_length=5000)
+    nivel_riesgo_actual: str = Field(pattern="^(BAJO|MEDIO|CRITICO)$")
 
-# --- SCHEMAS DE CITAS Y EXPEDIENTE ---
-
-class CitaCreate(BaseModel):
-    estudiante_id: int
-    orientador_id: Optional[int] = None
-    fecha_hora: datetime
-    origen_cita: str  # 'OPCIONAL_BURBUJA' o 'RIGUROSA_RIESGO'
-
-class NotaEvolucionCreate(BaseModel):
-    estudiante_id: int
-    orientador_id: Optional[int] = None
+class NotaRespuesta(BaseModel):
+    id: int
     nota_clinica: str
-    nivel_riesgo_actual: str  # 'BAJO', 'MEDIO', 'CRITICO'
+    nivel_riesgo_actual: str
+    fecha_registro: Optional[datetime] = None
+    orientador_nombre: Optional[str] = None
+
+class AsignarTutor(BaseModel):
+    tutor_id: Optional[int] = None
+
+class RespuestaDetalle(BaseModel):
+    pregunta_id: int
+    respuesta: int
+    tiempo_segundos: int
+
+class ExpedienteCompleto(BaseModel):
+    alumno: ExpedienteResumen
+    resultados: List[Resultado]
+    ultimas_respuestas: List[RespuestaDetalle]
+    citas: List[CitaRespuesta]
+    notas: List[NotaRespuesta]
+
+class Resumen(BaseModel):
+    total_alumnos: int
+    evaluados: int
+    por_nivel: dict
+    citas_hoy: int
+    citas_pendientes: int
+    alertas_sin_atender: List[ExpedienteResumen]
+    por_carrera: List[dict]
+
+class PersonalRespuesta(BaseModel):
+    id: int
+    nombre: str
+    email: Optional[str] = None
+    rol: str
+    alumnos_asignados: int = 0

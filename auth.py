@@ -62,3 +62,10 @@ def solo_personal(usuario: models.Usuario = Depends(usuario_actual)) -> models.U
     if usuario.rol not in ROLES_PERSONAL:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes permiso para ver esto")
     return usuario
+
+
+# Solo el administrador (por ejemplo, para crear cuentas del personal)
+def solo_admin(usuario: models.Usuario = Depends(usuario_actual)) -> models.Usuario:
+    if usuario.rol != "ADMIN":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Solo el administrador puede hacer esto")
+    return usuario

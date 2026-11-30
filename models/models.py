@@ -16,6 +16,8 @@ class Usuario(Base):
     carrera = Column(String(100), nullable=True)
     semestre = Column(Integer, nullable=True)
     grupo = Column(String(10), nullable=True)
+    tutor_id = Column(Integer, ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)  # tutor/psicólogo asignado
+    fecha_registro = Column(DateTime(timezone=True), server_default=func.now())
 
     respuestas = relationship("RespuestaUsuario", back_populates="usuario", cascade="all, delete-orphan")
     resultados_encuestas = relationship("ResultadoEncuesta", back_populates="usuario", cascade="all, delete-orphan")
@@ -57,6 +59,7 @@ class ResultadoEncuesta(Base):
     puntaje_total = Column(Integer, nullable=False)
     nivel_riesgo_detectado = Column(String(30), nullable=False)
     requiere_cita_obligatoria = Column(Boolean, default=False)
+    detalle = Column(Text, nullable=True)  # JSON con el puntaje y nivel de cada bloque, y alertas
     fecha_evaluacion = Column(DateTime(timezone=True), server_default=func.now())
 
     usuario = relationship("Usuario", back_populates="resultados_encuestas")
@@ -72,6 +75,7 @@ class Cita(Base):
     estado = Column(String(30), default="PENDIENTE")
     origen_cita = Column(String(50), nullable=False)
     notas_confirmacion = Column(Text, nullable=True)
+    motivo = Column(Text, nullable=True)  # lo que escribe el alumno al agendar
 
     estudiante = relationship("Usuario", foreign_keys=[estudiante_id], back_populates="citas_como_estudiante")
     orientador = relationship("Usuario", foreign_keys=[orientador_id], back_populates="citas_como_orientador")
