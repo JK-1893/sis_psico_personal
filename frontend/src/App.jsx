@@ -1,249 +1,62 @@
-import React, { useState, useEffect, useRef } from "react";
+// Portal SanaMente: pantalla principal.
+// Las pantallas grandes viven en /components; aquí se decide cuál mostrar.
+import { useEffect, useRef, useState } from "react";
+import { api, guardarToken, leerToken } from "./api.js";
+import { styles } from "./styles.js";
+import {
+  carrerasLista,
+  fmtFechaHora,
+  nivelInfo,
+  opcionesRespuesta,
+  semestresLista,
+  surveyQuestions,
+} from "./datos.js";
+import BrainIcon from "./components/BrainIcon.jsx";
+import ResultadoEvaluacion from "./components/ResultadoEvaluacion.jsx";
+import CitasAlumno from "./components/CitasAlumno.jsx";
+import Recursos from "./components/Recursos.jsx";
+import PerfilAlumno from "./components/PerfilAlumno.jsx";
+import ResumenPanel from "./components/ResumenPanel.jsx";
+import PanelCarreras from "./components/PanelCarreras.jsx";
+import ExpedienteAlumno from "./components/ExpedienteAlumno.jsx";
+import AgendaPersonal from "./components/AgendaPersonal.jsx";
+import GestionPersonal from "./components/GestionPersonal.jsx";
+import RespuestaConMano from "./components/RespuestaConMano.jsx";
 
-// ---- Conexión con el backend (FastAPI) ----
-// La página llama a /api/...; Vite (desarrollo) o nginx (Docker) lo mandan al backend.
-const TOKEN_KEY = "sanamente_token";
-const leerToken = () => {
-  try { return sessionStorage.getItem(TOKEN_KEY); } catch { return null; }
-};
-const guardarToken = (t) => {
-  try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); } catch { /* sin almacenamiento */ }
-};
-
-async function api(ruta, { method = "GET", body } = {}) {
-  const token = leerToken();
-  let res;
-  try {
-    res = await fetch(`/api${ruta}`, {
-      method,
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new Error("No se pudo conectar con el servidor. ¿Está corriendo el backend?");
-  }
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    let msg = data?.detail;
-    if (Array.isArray(msg)) msg = "Revisa los datos: " + msg.map((e) => e.msg).join("; ");
-    const err = new Error(msg || `Error ${res.status}`);
-    err.status = res.status;
-    throw err;
-  }
-  return data;
-}
-
-// Traduce el nivel del backend a la etiqueta y colores que ya usa el panel
-const ESTADOS = {
-  CRITICO: { estado: "Riesgo Alto", colorEstado: "#DC2626", bgEstado: "#FEE2E2", nivel: "Alto" },
-  MEDIO: { estado: "Riesgo Medio", colorEstado: "#D97706", bgEstado: "#FEF3C7", nivel: "Medio" },
-  BAJO: { estado: "Estable", colorEstado: "#059669", bgEstado: "#D1FAE5", nivel: "Bajo" },
-};
 const ahora = () => Date.now(); // marca de tiempo para el cronómetro por pregunta
+const MITAD = 14; // micro-pausa después de la pregunta 14
 
-const SIN_EVALUAR = { estado: "Sin evaluar", colorEstado: "#6B7280", bgEstado: "#F3F4F6", nivel: null };
-
-const surveyQuestions = [
+const slides = [
   {
-    id: 1,
-    block: "1. Bienestar Emocional",
-    text: "Poco interés o placer en hacer las cosas que habitualmente disfrutaba.",
+    title: "Tu espacio, tu ritmo",
+    desc: "Tus respuestas son confidenciales y sirven para brindarte apoyo académico y emocional.",
+    icon: "🌸",
   },
   {
-    id: 2,
-    block: "1. Bienestar Emocional",
-    text: "Sentirme desanimado(a), deprimido(a) o sin esperanza.",
+    title: "Sin respuestas incorrectas",
+    desc: "Responde con total sinceridad. La evaluación busca entender tu estado actual.",
+    icon: "🕊️",
   },
   {
-    id: 3,
-    block: "1. Bienestar Emocional",
-    text: "Dificultad para conciliar el sueño, mantenerme dormido(a) o dormir demasiado.",
-  },
-  {
-    id: 4,
-    block: "1. Bienestar Emocional",
-    text: "Sentirme cansado(a) o con poca energía la mayor parte del tiempo.",
-  },
-  {
-    id: 5,
-    block: "1. Bienestar Emocional",
-    text: "Poco apetito o comer en exceso debido al malestar emocional.",
-  },
-  {
-    id: 6,
-    block: "1. Bienestar Emocional",
-    text: "Sentir que he fallado o que he decepcionado a mi familia o a mí mismo(a).",
-  },
-  {
-    id: 7,
-    block: "1. Bienestar Emocional",
-    text: "Dificultad para concentrarme en cosas cotidianas o lecturas.",
-  },
-  {
-    id: 8,
-    block: "2. Ansiedad y Tensión",
-    text: "Sentirme nervioso(a), ansioso(a) o con los nervios de punta.",
-  },
-  {
-    id: 9,
-    block: "2. Ansiedad y Tensión",
-    text: "No poder parar o controlar las preocupaciones constantes.",
-  },
-  {
-    id: 10,
-    block: "2. Ansiedad y Tensión",
-    text: "Preocuparme demasiado por diferentes situaciones al mismo tiempo.",
-  },
-  {
-    id: 11,
-    block: "2. Ansiedad y Tensión",
-    text: "Dificultad para relajarme o calmar la tensión corporal.",
-  },
-  {
-    id: 12,
-    block: "2. Ansiedad y Tensión",
-    text: "Sentirme tan inquieto(a) que me resulta difícil permanecer sentado(a).",
-  },
-  {
-    id: 13,
-    block: "2. Ansiedad y Tensión",
-    text: "Sentir temor o sensación de pánico como si algo malo fuera a suceder.",
-  },
-  {
-    id: 14,
-    block: "2. Ansiedad y Tensión",
-    text: "Presentar palpitaciones, temblores o sequedad en la boca ante la presión.",
-  },
-  {
-    id: 15,
-    block: "3. Estrés Académico",
-    text: "Siento que la carga de trabajo y tareas escolares rebasan mi capacidad.",
-  },
-  {
-    id: 16,
-    block: "3. Estrés Académico",
-    text: "Me preocupa constantemente mi rendimiento y el riesgo de reprobar materias.",
-  },
-  {
-    id: 17,
-    block: "3. Estrés Académico",
-    text: "Experimento agobio o bloqueo mental ante la proximidad de exámenes o proyectos.",
-  },
-  {
-    id: 18,
-    block: "3. Estrés Académico",
-    text: "He considerado dar de baja materias o abandonar temporalmente la carrera.",
-  },
-  {
-    id: 19,
-    block: "3. Estrés Académico",
-    text: "Siento que el tiempo no me rinde para cumplir con mis deberes escolares y personales.",
-  },
-  {
-    id: 20,
-    block: "3. Estrés Académico",
-    text: "Me cuesta trabajo participar en clases o expresarme ante profesores o grupos.",
-  },
-  {
-    id: 21,
-    block: "3. Estrés Académico",
-    text: "Siento que me cuesta trabajo adaptarme al ritmo del semestre actual.",
-  },
-  {
-    id: 22,
-    block: "4. Red de Apoyo y Hábitos",
-    text: "Cuento con familiares o amigos cercanos con quienes hablar cuando tengo problemas.",
-  },
-  {
-    id: 23,
-    block: "4. Red de Apoyo y Hábitos",
-    text: "Siento que mi entorno familiar apoya y respeta mis estudios universitarios.",
-  },
-  {
-    id: 24,
-    block: "4. Red de Apoyo y Hábitos",
-    text: "Suelo aislarme de los demás cuando experimento malestar emocional o estrés.",
-  },
-  {
-    id: 25,
-    block: "4. Red de Apoyo y Hábitos",
-    text: "Realizo actividades físicas, artísticas o de esparcimiento para liberar la presión.",
-  },
-  {
-    id: 26,
-    block: "4. Red de Apoyo y Hábitos",
-    text: "Consumo tabaco, alcohol u otras sustancias para afrontar el estrés escolar.",
-  },
-  {
-    id: 27,
-    block: "4. Red de Apoyo y Hábitos",
-    text: "Considero que mis hábitos de alimentación y descanso diario son adecuados.",
-  },
-  {
-    id: 28,
-    block: "4. Red de Apoyo y Hábitos",
-    text: "Siento que me sería de gran ayuda recibir acompañamiento psicológico o tutoría.",
+    title: "Atención Universitaria",
+    desc: "Tu bienestar es clave para tu rendimiento y desarrollo profesional.",
+    icon: "🌱",
   },
 ];
 
-const semestresLista = [
-  "1er Semestre",
-  "2do Semestre",
-  "3er Semestre",
-  "4to Semestre",
-  "5to Semestre",
-  "6to Semestre",
-  "7mo Semestre",
-  "8vo Semestre",
-  "9no Semestre +",
+const VISTAS_ALUMNO = [
+  { clave: "inicio", texto: "🏠 Inicio" },
+  { clave: "resultado", texto: "📊 Mi resultado" },
+  { clave: "citas", texto: "📅 Mis citas" },
+  { clave: "recursos", texto: "🌬️ Recursos" },
+  { clave: "perfil", texto: "👤 Mis datos" },
 ];
 
-const carrerasLista = [
-  {
-    id: "Ingeniería en Informática",
-    nombre: "Ingeniería en Informática",
-    icono: "🖨️",
-  },
-  {
-    id: "Ingeniería en Sistemas Computacionales",
-    nombre: "Ingeniería en Sistemas Computacionales",
-    icono: "💻",
-  },
-  {
-    id: "Licenciatura en Administración",
-    nombre: "Licenciatura en Administración",
-    icono: "📈",
-  },
-  {
-    id: "Ingeniería en Desarrollo de Aplicaciones",
-    nombre: "Ingeniería en Desarrollo de Aplicaciones",
-    icono: "📱",
-  },
-  { id: "Ingeniería Civil", nombre: "Ingeniería Civil", icono: "🏗️" },
-  {
-    id: "Ingeniería en Electrónica",
-    nombre: "Ingeniería en Electrónica",
-    icono: "🔌",
-  },
-  {
-    id: "Ingeniería en Electromecánica",
-    nombre: "Ingeniería en Electromecánica",
-    icono: "⚙️",
-  },
-  {
-    id: "Licenciatura en Contador Público",
-    nombre: "Licenciatura en Contador Público",
-    icono: "📊",
-  },
-  {
-    id: "Ingeniería en Gestión Empresarial",
-    nombre: "Ingeniería en Gestión Empresarial",
-    icono: "💼",
-  },
-  { id: "Arquitectura", nombre: "Arquitectura", icono: "🏛️" },
+const VISTAS_PANEL = [
+  { clave: "resumen", texto: "🏠 Resumen" },
+  { clave: "carreras", texto: "🎓 Carreras y expedientes" },
+  { clave: "agenda", texto: "📅 Agenda" },
+  { clave: "personal", texto: "👥 Personal" },
 ];
 
 export default function App() {
@@ -262,44 +75,119 @@ export default function App() {
     email: "",
     telefono: "",
   });
-
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
-  const [miResultado, setMiResultado] = useState(null);
-  const [panelError, setPanelError] = useState("");
-  const tiempos = useRef({}); // segundos por pregunta
-  const inicioPregunta = useRef(0);
+  const [usuario, setUsuario] = useState(null);
 
+  // Alumno
+  const [vistaAlumno, setVistaAlumno] = useState("inicio");
+  const [miResultado, setMiResultado] = useState(null);
+  const [citaPendiente, setCitaPendiente] = useState(null);
+
+  // Evaluación
+  const [aceptoAviso, setAceptoAviso] = useState(false);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState({});
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [showMicroPause, setShowMicroPause] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [usarMano, setUsarMano] = useState(false); // responder con gestos de la mano (cámara)
+  const tiempos = useRef({}); // segundos por pregunta
+  const inicioPregunta = useRef(0);
 
   const [activeSlide, setActiveSlide] = useState(0);
-  const slides = [
-    {
-      title: "Tu espacio, tu ritmo",
-      desc: "Tus respuestas son confidenciales y sirven para brindarte apoyo académico y emocional.",
-      icon: "🌸",
-    },
-    {
-      title: "Sin respuestas incorrectas",
-      desc: "Responde con total sinceridad. La evaluación busca entender tu estado actual.",
-      icon: "🕊️",
-    },
-    {
-      title: "Atención Universitaria",
-      desc: "Tu bienestar es clave para tu rendimiento y desarrollo profesional.",
-      icon: "🌱",
-    },
-  ];
 
-  const [carreraSeleccionada, setCarreraSeleccionada] = useState(null);
+  // Panel del personal
+  const [vistaPanel, setVistaPanel] = useState("resumen");
   const [busquedaGlobal, setBusquedaGlobal] = useState("");
+  const [alumnos, setAlumnos] = useState([]);
+  const [personal, setPersonal] = useState([]);
+  const [panelError, setPanelError] = useState("");
+  const [alumnoAbierto, setAlumnoAbierto] = useState(null);
+  const [versionPanel, setVersionPanel] = useState(0); // sube para recargar datos
 
-  // Expedientes reales: se cargan del backend al entrar al panel
-  const [expedientes, setExpedientes] = useState([]);
+  // ---------- Sesión ----------
+
+  const cargarCitaPendiente = () => {
+    api("/citas/mias")
+      .then((citas) => {
+        const limite = ahora();
+        const prox = citas
+          .filter((c) => c.estado === "PENDIENTE" && new Date(c.fecha_hora).getTime() >= limite)
+          .sort((a, b) => a.fecha_hora.localeCompare(b.fecha_hora))[0];
+        setCitaPendiente(prox || null);
+      })
+      .catch(() => {});
+  };
+
+  // Lleva a cada quien a su pantalla según el rol que guarda el backend
+  const entrarComo = (u) => {
+    setUsuario(u);
+    if (u.rol === "ESTUDIANTE") {
+      setStudentData((prev) => ({
+        ...prev,
+        nombre: u.nombre,
+        matricula: u.no_control,
+        carrera: u.carrera || prev.carrera,
+        semestre: semestresLista[(u.semestre || 1) - 1],
+        email: u.email || "",
+        telefono: u.telefono || "",
+      }));
+      api("/encuesta/mi-resultado").then(setMiResultado).catch(() => {});
+      cargarCitaPendiente();
+      setVistaAlumno("inicio");
+      setCurrentScreen("student");
+    } else {
+      setVistaPanel("resumen");
+      setAlumnoAbierto(null);
+      setCurrentScreen("admin");
+    }
+  };
+
+  const cerrarSesion = () => {
+    guardarToken(null);
+    setUsuario(null);
+    setMiResultado(null);
+    setCitaPendiente(null);
+    setAlumnos([]);
+    setPersonal([]);
+    setAlumnoAbierto(null);
+    setBusquedaGlobal("");
+    setPassword("");
+    setAuthError("");
+    setIsRegister(false);
+    setCurrentScreen("auth");
+  };
+
+  // Si había una sesión abierta (por ejemplo, al recargar la página), se recupera
+  useEffect(() => {
+    if (!leerToken()) return;
+    api("/usuarios/me")
+      .then(entrarComo)
+      .catch(() => guardarToken(null));
+    // Solo una vez, al abrir la página
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Datos del panel: alumnos y personal
+  useEffect(() => {
+    if (currentScreen !== "admin") return;
+    Promise.all([api("/panel/expedientes"), api("/panel/personal")])
+      .then(([lista, equipo]) => {
+        setAlumnos(lista);
+        setPersonal(equipo);
+        setPanelError("");
+      })
+      .catch((e) => {
+        if (e.status === 401) cerrarSesion();
+        else setPanelError(e.message);
+      });
+  }, [currentScreen, versionPanel]);
+
+  const recargarPanel = () => setVersionPanel((v) => v + 1);
+
+  // ---------- Animaciones y cronómetro (igual que el diseño original) ----------
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -315,102 +203,24 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
 
-  // Lleva a cada quien a su pantalla según el rol que guarda el backend
-  const entrarComo = (u) => {
-    if (u.rol === "ESTUDIANTE") {
-      setStudentData((prev) => ({
-        ...prev,
-        nombre: u.nombre,
-        matricula: u.no_control,
-        carrera: u.carrera || prev.carrera,
-        semestre: semestresLista[(u.semestre || 1) - 1],
-        email: u.email || "",
-        telefono: u.telefono || "",
-      }));
-      api("/encuesta/mi-resultado").then(setMiResultado).catch(() => {});
-      setCurrentScreen("student");
-    } else {
-      setCurrentScreen("admin");
-    }
-  };
-
-  const cerrarSesion = () => {
-    guardarToken(null);
-    setMiResultado(null);
-    setExpedientes([]);
-    setPassword("");
-    setAuthError("");
-    setIsRegister(false);
-    setCurrentScreen("auth");
-  };
-
-  // Si había una sesión abierta (por ejemplo, al recargar la página), se recupera
-  useEffect(() => {
-    if (!leerToken()) return;
-    api("/usuarios/me")
-      .then((u) => entrarComo(u))
-      .catch(() => guardarToken(null));
-  }, []);
-
-  // El panel carga los expedientes reales cada vez que se abre
-  useEffect(() => {
-    if (currentScreen !== "admin") return;
-    api("/panel/expedientes")
-      .then((lista) => {
-        setPanelError("");
-        setExpedientes(
-          lista.map((a) => ({
-            ...(ESTADOS[a.nivel_riesgo] || SIN_EVALUAR),
-            id: a.id,
-            nombre: a.nombre,
-            matricula: a.no_control,
-            carrera: a.carrera,
-            semestre: semestresLista[(a.semestre || 1) - 1],
-            telefono: a.telefono || "Sin teléfono",
-            email: a.email,
-            tutor: "Por asignar",
-          })),
-        );
-      })
-      .catch((e) => {
-        if (e.status === 401) cerrarSesion();
-        else setPanelError(e.message);
-      });
-  }, [currentScreen]);
-
   useEffect(() => {
     let interval;
-    if (currentScreen === "survey" && !showMicroPause) {
+    if (currentScreen === "survey" && aceptoAviso && !showMicroPause) {
       interval = setInterval(() => setTimerSeconds((s) => s + 1), 1000);
     }
     return () => clearInterval(interval);
-  }, [currentScreen, showMicroPause]);
+  }, [currentScreen, aceptoAviso, showMicroPause]);
 
   useEffect(() => {
-    if (currentScreen === "student") {
+    if (currentScreen === "student" && vistaAlumno === "inicio") {
       const slideTimer = setInterval(() => {
         setActiveSlide((prev) => (prev + 1) % slides.length);
       }, 4500);
       return () => clearInterval(slideTimer);
     }
-  }, [currentScreen]);
+  }, [currentScreen, vistaAlumno]);
 
-  const BrainIcon = ({ size = 64, color = "#6D28D9" }) => (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" />
-      <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" />
-      <path d="M12 5v13" />
-    </svg>
-  );
+  // ---------- Formulario de acceso ----------
 
   const handleInputChange = (field, value) => {
     setStudentData((prev) => ({ ...prev, [field]: value }));
@@ -421,7 +231,7 @@ export default function App() {
     setAuthError("");
     if (isRegister && userRole === "admin") {
       setAuthError(
-        "Las cuentas de tutores y psicólogos las crea el administrador del sistema.",
+        "Las cuentas de tutores y psicólogos las crea el administrador del sistema. Si ya tienes una, inicia sesión.",
       );
       return;
     }
@@ -454,53 +264,68 @@ export default function App() {
     }
   };
 
+  // ---------- Evaluación ----------
+
   const comenzarEvaluacion = () => {
+    setAceptoAviso(false);
     setAnswers({});
     tiempos.current = {};
     setTimerSeconds(0);
     setShowMicroPause(false);
     setCurrentQuestionIndex(0);
-    inicioPregunta.current = ahora();
     setCurrentScreen("survey");
   };
 
+  const aceptarAviso = () => {
+    inicioPregunta.current = ahora();
+    setAceptoAviso(true);
+  };
+
+  const salirDeEvaluacion = () => {
+    if (window.confirm("¿Salir de la evaluación? Tus respuestas de esta vez no se guardarán.")) {
+      setCurrentScreen("student");
+    }
+  };
+
   const enviarEvaluacion = async (respuestasFinales) => {
+    setEnviando(true);
     try {
       const r = await api("/encuesta/responder", {
         method: "POST",
         body: {
           respuestas: surveyQuestions.map((q, i) => ({
             pregunta_id: q.id,
-            respuesta: String(respuestasFinales[i]),
+            respuesta: respuestasFinales[i],
             tiempo_segundos: tiempos.current[i] || 0,
           })),
         },
       });
       setMiResultado(r);
-      alert(
-        "¡Evaluación completada exitosamente! Tu expediente y datos de contacto han sido guardados de manera confidencial.",
-      );
+      setVistaAlumno("resultado");
       setCurrentScreen("student");
     } catch (ex) {
       if (ex.status === 401) {
-        alert("Tu sesión expiró. Inicia sesión de nuevo para enviar la evaluación.");
+        alert("Tu sesión expiró. Inicia sesión de nuevo y vuelve a contestar.");
         cerrarSesion();
       } else {
         alert(`No se pudo guardar la evaluación: ${ex.message}. Intenta de nuevo.`);
       }
+    } finally {
+      setEnviando(false);
     }
   };
 
   const handleOptionSelect = (value) => {
-    // Segundos que tardó en esta pregunta (sin contar la micro-pausa)
-    tiempos.current[currentQuestionIndex] = Math.round(
-      (ahora() - inicioPregunta.current) / 1000,
-    );
+    if (enviando) return;
+    // Segundos que tardó en esta pregunta (si regresa, se suma)
+    tiempos.current[currentQuestionIndex] =
+      (tiempos.current[currentQuestionIndex] || 0) +
+      Math.round((ahora() - inicioPregunta.current) / 1000);
     inicioPregunta.current = ahora();
     const nuevas = { ...answers, [currentQuestionIndex]: value };
     setAnswers(nuevas);
 
-    if (currentQuestionIndex === 13 && !showMicroPause) {
+    if (currentQuestionIndex === MITAD - 1 && answers[MITAD] === undefined) {
       setShowMicroPause(true);
       return;
     }
@@ -512,10 +337,19 @@ export default function App() {
     }
   };
 
+  const preguntaAnterior = () => {
+    if (currentQuestionIndex === 0) return;
+    tiempos.current[currentQuestionIndex] =
+      (tiempos.current[currentQuestionIndex] || 0) +
+      Math.round((ahora() - inicioPregunta.current) / 1000);
+    inicioPregunta.current = ahora();
+    setCurrentQuestionIndex((prev) => prev - 1);
+  };
+
   const handleResumeFromPause = () => {
     setShowMicroPause(false);
     inicioPregunta.current = ahora();
-    setCurrentQuestionIndex(14);
+    setCurrentQuestionIndex(MITAD);
   };
 
   const formatTime = (secs) => {
@@ -524,20 +358,10 @@ export default function App() {
     return `${mins}:${s < 10 ? "0" : ""}${s}`;
   };
 
-  const expedientesFiltrados = expedientes.filter((exp) => {
-    const nombreVal = exp.nombre || exp.name || "";
-    const matVal = exp.matricula || "";
-    const carVal = exp.carrera || "";
-    const semVal = exp.semestre || "";
-    const query = busquedaGlobal.toLowerCase();
-
-    return (
-      nombreVal.toLowerCase().includes(query) ||
-      matVal.toLowerCase().includes(query) ||
-      carVal.toLowerCase().includes(query) ||
-      semVal.toLowerCase().includes(query)
-    );
-  });
+  const abrirAlumno = (id) => {
+    setAlumnoAbierto(id);
+    window.scrollTo(0, 0);
+  };
 
   if (loading) {
     return (
@@ -760,8 +584,10 @@ export default function App() {
     );
   }
 
-  // 2. DASHBOARD ESTUDIANTE
+  // 2. PORTAL DEL ALUMNO
   if (currentScreen === "student") {
+    const obligatoria = miResultado?.requiere_cita_obligatoria && !citaPendiente;
+    const n = nivelInfo(miResultado?.nivel_riesgo);
     return (
       <div style={styles.dashboardContainer}>
         <header style={styles.navbar}>
@@ -774,54 +600,122 @@ export default function App() {
               Hola, {studentData.nombre || studentData.email || "Estudiante"} (
               {studentData.semestre})
             </span>
-            <button
-              onClick={cerrarSesion}
-              style={styles.logoutBtn}
-            >
+            <button onClick={cerrarSesion} style={styles.logoutBtn}>
               Cerrar Sesión
             </button>
           </div>
         </header>
 
-        <main style={styles.mainContent}>
-          <div style={styles.carouselContainer}>
-            <div style={styles.slideCard}>
-              <span style={styles.slideIcon}>{slides[activeSlide].icon}</span>
-              <div>
-                <h3 style={styles.slideTitle}>{slides[activeSlide].title}</h3>
-                <p style={styles.slideDesc}>{slides[activeSlide].desc}</p>
-              </div>
-            </div>
-          </div>
-
-          <div style={styles.actionCard}>
-            <div style={styles.actionHeader}>
-              <h2 style={styles.actionTitle}>
-                Evaluación Psicológica de Salud Mental 2026
-              </h2>
-              <span
-                style={{
-                  ...styles.badgeTag,
-                  ...(miResultado
-                    ? { backgroundColor: "#D1FAE5", color: "#059669" }
-                    : {}),
-                }}
-              >
-                {miResultado ? "Completada" : "Pendiente"}
-              </span>
-            </div>
-            <p style={styles.actionText}>
-              Este instrumento de 28 reactivos evalúa de forma confidencial tus
-              niveles de bienestar, ansiedad, estrés académico y red de apoyo.
-            </p>
-            <div style={styles.metaRow}>
-              <span>⏱️ Tiempo est.: 6-8 min</span>
-              <span>📝 28 Reactivos Estandarizados</span>
-            </div>
-            <button onClick={comenzarEvaluacion} style={styles.startSurveyBtn}>
-              {miResultado ? "Volver a Contestar" : "Comenzar Evaluación"}
+        <nav style={styles.tabsBar}>
+          {VISTAS_ALUMNO.filter((v) => v.clave !== "resultado" || miResultado).map((v) => (
+            <button
+              key={v.clave}
+              onClick={() => setVistaAlumno(v.clave)}
+              style={{ ...styles.tabBtn, ...(vistaAlumno === v.clave ? styles.tabBtnActivo : {}) }}
+            >
+              {v.texto}
+              {v.clave === "citas" && obligatoria && <span style={styles.tabContador}>!</span>}
             </button>
-          </div>
+          ))}
+        </nav>
+
+        <main style={styles.mainContent}>
+          {vistaAlumno === "inicio" && (
+            <>
+              <div style={styles.carouselContainer}>
+                <div style={styles.slideCard}>
+                  <span style={styles.slideIcon}>{slides[activeSlide].icon}</span>
+                  <div>
+                    <h3 style={styles.slideTitle}>{slides[activeSlide].title}</h3>
+                    <p style={styles.slideDesc}>{slides[activeSlide].desc}</p>
+                  </div>
+                </div>
+              </div>
+
+              {obligatoria && (
+                <div style={styles.crisisBox}>
+                  <strong>Tienes una cita pendiente por agendar.</strong> Según tu última evaluación,
+                  el departamento de psicología quiere platicar contigo.{" "}
+                  <button onClick={() => setVistaAlumno("citas")} style={styles.toggleBtn}>
+                    Agendar ahora →
+                  </button>
+                </div>
+              )}
+
+              {citaPendiente && (
+                <div style={styles.infoBox}>
+                  📅 Tu próxima cita: <strong>{fmtFechaHora(citaPendiente.fecha_hora)}</strong>
+                </div>
+              )}
+
+              <div style={styles.actionCard}>
+                <div style={styles.actionHeader}>
+                  <h2 style={styles.actionTitle}>Evaluación Psicológica de Salud Mental 2026</h2>
+                  <span
+                    style={{
+                      ...styles.badgeTag,
+                      ...(miResultado ? { backgroundColor: "#D1FAE5", color: "#059669" } : {}),
+                    }}
+                  >
+                    {miResultado ? "Completada" : "Pendiente"}
+                  </span>
+                </div>
+                <p style={styles.actionText}>
+                  Este instrumento de 28 reactivos evalúa de forma confidencial tus niveles de
+                  bienestar, ansiedad, estrés académico y red de apoyo.
+                </p>
+                <div style={styles.metaRow}>
+                  <span>⏱️ Tiempo est.: 6-8 min</span>
+                  <span>📝 28 Reactivos Estandarizados</span>
+                </div>
+                {miResultado && (
+                  <div style={{ ...styles.infoBox, marginBottom: "1rem" }}>
+                    Tu último resultado:{" "}
+                    <strong style={{ color: n.colorEstado }}>{n.estado}</strong>.{" "}
+                    <button onClick={() => setVistaAlumno("resultado")} style={styles.toggleBtn}>
+                      Ver detalle
+                    </button>
+                  </div>
+                )}
+                <button onClick={comenzarEvaluacion} style={styles.startSurveyBtn}>
+                  {miResultado ? "Volver a Contestar" : "Comenzar Evaluación"}
+                </button>
+              </div>
+            </>
+          )}
+
+          {vistaAlumno === "resultado" && miResultado && (
+            <ResultadoEvaluacion
+              resultado={miResultado}
+              tieneCita={!!citaPendiente}
+              onAgendar={() => setVistaAlumno("citas")}
+              onVolver={() => setVistaAlumno("inicio")}
+            />
+          )}
+
+          {vistaAlumno === "citas" && (
+            <CitasAlumno
+              obligatoria={miResultado?.requiere_cita_obligatoria}
+              onCambio={cargarCitaPendiente}
+            />
+          )}
+
+          {vistaAlumno === "recursos" && <Recursos />}
+
+          {vistaAlumno === "perfil" && usuario && (
+            <PerfilAlumno
+              alumno={usuario}
+              onActualizado={(u) => {
+                setUsuario(u);
+                setStudentData((prev) => ({
+                  ...prev,
+                  telefono: u.telefono || "",
+                  semestre: semestresLista[(u.semestre || 1) - 1],
+                }));
+              }}
+              onVerResultado={() => setVistaAlumno("resultado")}
+            />
+          )}
         </main>
       </div>
     );
@@ -829,6 +723,40 @@ export default function App() {
 
   // 3. ENCUESTA INTERACTIVA
   if (currentScreen === "survey") {
+    // Aviso de privacidad antes de empezar
+    if (!aceptoAviso) {
+      return (
+        <div style={styles.dashboardContainer}>
+          <header style={styles.navbar}>
+            <span style={styles.navTitle}>Evaluación Psicológica</span>
+            <button onClick={() => setCurrentScreen("student")} style={styles.logoutBtn}>
+              Volver
+            </button>
+          </header>
+          <main style={styles.mainContent}>
+            <div style={styles.actionCard}>
+              <h2 style={{ ...styles.actionTitle, marginBottom: "0.75rem" }}>
+                🔒 Antes de comenzar
+              </h2>
+              <p style={styles.actionText}>
+                Esta evaluación es <strong>confidencial</strong>. Tus respuestas solo las consulta el
+                personal de psicología y tutorías de tu institución, para ofrecerte acompañamiento.
+                No forma parte de tus calificaciones.
+              </p>
+              <p style={styles.actionText}>
+                El resultado es un tamizaje para orientar tu atención; no es un diagnóstico. Responde
+                pensando en las <strong>últimas dos semanas</strong>. No hay respuestas correctas ni
+                incorrectas, y puedes regresar a la pregunta anterior si te equivocas.
+              </p>
+              <button onClick={aceptarAviso} style={styles.startSurveyBtn}>
+                Acepto y quiero comenzar
+              </button>
+            </div>
+          </main>
+        </div>
+      );
+    }
+
     const q = surveyQuestions[currentQuestionIndex];
     const progressPercent = Math.round(
       ((currentQuestionIndex + 1) / surveyQuestions.length) * 100,
@@ -837,12 +765,13 @@ export default function App() {
     return (
       <div style={styles.dashboardContainer}>
         <header style={styles.navbar}>
-          <span style={styles.navTitle}>
-            Evaluación Psicológica en Progreso
-          </span>
-          <span style={styles.timerBadge}>
-            ⏱️ Tiempo: {formatTime(timerSeconds)}
-          </span>
+          <span style={styles.navTitle}>Evaluación Psicológica en Progreso</span>
+          <div style={styles.navUser}>
+            <span style={styles.timerBadge}>⏱️ Tiempo: {formatTime(timerSeconds)}</span>
+            <button onClick={salirDeEvaluacion} style={styles.logoutBtn}>
+              Salir
+            </button>
+          </div>
         </header>
 
         <main style={styles.mainContent}>
@@ -852,14 +781,11 @@ export default function App() {
                 🌸 Micro-pausa de Bienestar
               </h2>
               <p style={{ ...styles.actionText, textAlign: "center" }}>
-                Llevas la mitad de la evaluación (14 de 28 preguntas). Tómate
-                unos segundos para inhalar profundamente por la nariz y exhalar
-                lentamente por la boca...
+                Llevas la mitad de la evaluación ({MITAD} de {surveyQuestions.length} preguntas).
+                Tómate unos segundos para inhalar profundamente por la nariz y exhalar lentamente
+                por la boca...
               </p>
-              <button
-                onClick={handleResumeFromPause}
-                style={styles.startSurveyBtn}
-              >
+              <button onClick={handleResumeFromPause} style={styles.startSurveyBtn}>
                 Continuar con la Evaluación
               </button>
             </div>
@@ -867,45 +793,59 @@ export default function App() {
             <div style={styles.actionCard}>
               <div style={styles.surveyProgressHeader}>
                 <span style={styles.blockTag}>{q.block}</span>
-                <span
-                  style={{
-                    fontSize: "0.85rem",
-                    color: "#6D28D9",
-                    fontWeight: "600",
-                  }}
-                >
-                  Reactivo {currentQuestionIndex + 1} de{" "}
-                  {surveyQuestions.length} ({progressPercent}%)
+                <span style={{ fontSize: "0.85rem", color: "#6D28D9", fontWeight: "600" }}>
+                  Reactivo {currentQuestionIndex + 1} de {surveyQuestions.length} (
+                  {progressPercent}%)
                 </span>
               </div>
 
               <div style={styles.progressBarTrack}>
-                <div
-                  style={{
-                    ...styles.progressBarFill,
-                    width: `${progressPercent}%`,
-                  }}
-                ></div>
+                <div style={{ ...styles.progressBarFill, width: `${progressPercent}%` }}></div>
               </div>
 
               <h3 style={styles.questionText}>{q.text}</h3>
 
               <div style={styles.optionsGrid}>
-                {[
-                  "Nunca (0)",
-                  "A veces (1)",
-                  "Frecuentemente (2)",
-                  "Siempre (3)",
-                ].map((opt, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => handleOptionSelect(idx)}
-                    style={styles.optionBtn}
-                  >
-                    {opt}
-                  </button>
-                ))}
+                {opcionesRespuesta.map((opt, idx) => {
+                  const elegida = answers[currentQuestionIndex] === idx;
+                  return (
+                    <button
+                      key={idx}
+                      onClick={() => handleOptionSelect(idx)}
+                      disabled={enviando}
+                      style={{
+                        ...styles.optionBtn,
+                        ...(elegida
+                          ? { backgroundColor: "#6D28D9", color: "#FFFFFF", borderColor: "#6D28D9" }
+                          : {}),
+                      }}
+                    >
+                      {opt}
+                    </button>
+                  );
+                })}
               </div>
+
+              <div style={{ ...styles.fila, justifyContent: "space-between", marginTop: "1rem" }}>
+                <button
+                  onClick={preguntaAnterior}
+                  style={{ ...styles.btnSecundario, visibility: currentQuestionIndex ? "visible" : "hidden" }}
+                >
+                  ← Anterior
+                </button>
+                {enviando && <span style={styles.actionText}>Guardando tus respuestas...</span>}
+                <button
+                  onClick={() => setUsarMano(!usarMano)}
+                  style={usarMano ? styles.btnPrimario : styles.btnSecundario}
+                >
+                  {usarMano ? "✋ Apagar cámara" : "✋ Responder con la mano"}
+                </button>
+              </div>
+
+              {/* Visión por computadora: el número de dedos elige la respuesta */}
+              {usarMano && (
+                <RespuestaConMano onRespuesta={handleOptionSelect} deshabilitado={enviando} />
+              )}
             </div>
           )}
         </main>
@@ -914,662 +854,85 @@ export default function App() {
   }
 
   // 4. PANEL DE ADMINISTRADOR / TUTOR PSICÓLOGO
+  const esAdmin = usuario?.rol === "ADMIN";
   return (
     <div style={styles.dashboardContainer}>
       <header style={styles.navbar}>
         <div style={styles.navBrand}>
           <BrainIcon size={28} color="#6D28D9" />
-          <span style={styles.navTitle}>
-            Portal SanaMente - Panel Clínico de Tutorías
-          </span>
+          <span style={styles.navTitle}>Portal SanaMente - Panel Clínico de Tutorías</span>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
           <input
             type="text"
             placeholder="🔍 Buscar alumno, matrícula o carrera..."
             style={styles.searchBarHeader}
             value={busquedaGlobal}
-            onChange={(e) => setBusquedaGlobal(e.target.value)}
+            onChange={(e) => {
+              setBusquedaGlobal(e.target.value);
+              setAlumnoAbierto(null);
+              setVistaPanel("carreras");
+            }}
           />
-          <button
-            onClick={cerrarSesion}
-            style={styles.logoutBtn}
-          >
+          <span style={styles.userName}>{usuario?.nombre}</span>
+          <button onClick={cerrarSesion} style={styles.logoutBtn}>
             Cerrar Sesión
           </button>
         </div>
       </header>
 
-      <main style={styles.mainContent}>
-        <div style={styles.actionCard}>
-          <div
+      <nav style={styles.tabsBar}>
+        {VISTAS_PANEL.map((v) => (
+          <button
+            key={v.clave}
+            onClick={() => {
+              setVistaPanel(v.clave);
+              setAlumnoAbierto(null);
+            }}
             style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: "1rem",
+              ...styles.tabBtn,
+              ...(vistaPanel === v.clave && !alumnoAbierto ? styles.tabBtnActivo : {}),
             }}
           >
-            <div>
-              <h2 style={styles.actionTitle}>
-                Monitoreo de Carreras, Semestres y Expedientes
-              </h2>
-              <p style={styles.actionText}>
-                Selecciona una carrera para desplegar su estado académico, barra
-                de progreso y listas de alumnos:
-              </p>
-            </div>
-          </div>
+            {v.texto}
+          </button>
+        ))}
+      </nav>
 
-          {panelError && <div style={styles.errorBox}>{panelError}</div>}
-
-          <div style={styles.carrerasGrid}>
-            {carrerasLista.map((carrera) => {
-              const isSelected = carreraSeleccionada === carrera.id;
-              const alumnosDeCarrera = expedientesFiltrados.filter(
-                (exp) => exp.carrera === carrera.id,
-              );
-
-              return (
-                <div key={carrera.id}>
-                  <div
-                    onClick={() =>
-                      setCarreraSeleccionada(isSelected ? null : carrera.id)
-                    }
-                    style={{
-                      ...styles.globoCarrera,
-                      backgroundColor: isSelected ? "#EDE9FE" : "#FAF7FF",
-                      borderColor: isSelected ? "#7C3AED" : "#E9D5FF",
-                      boxShadow: isSelected
-                        ? "0 4px 12px rgba(109, 40, 217, 0.15)"
-                        : "none",
-                    }}
-                  >
-                    <span style={{ fontSize: "1.5rem" }}>{carrera.icono}</span>
-                    <div style={{ flex: 1 }}>
-                      <strong style={{ fontSize: "0.95rem", color: "#4C1D95" }}>
-                        {carrera.nombre}
-                      </strong>
-                      <p
-                        style={{
-                          fontSize: "0.78rem",
-                          color: "#6B7280",
-                          margin: "0.2rem 0 0 0",
-                        }}
-                      >
-                        {isSelected
-                          ? "Ocultar detalles ▲"
-                          : "Ver semestres, progreso y expedientes de alumnos ▼"}
-                      </p>
-                    </div>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        alert(
-                          `Generando reporte PDF institucional para ${carrera.nombre}...`,
-                        );
-                      }}
-                      style={styles.pdfBtn}
-                      title="Descargar Reporte PDF de Carrera"
-                    >
-                      📄 PDF Carrera
-                    </button>
-                  </div>
-
-                  {isSelected && (
-                    <div style={styles.desplegableSemestres}>
-                      <h4
-                        style={{
-                          margin: "0 0 0.75rem 0",
-                          color: "#6D28D9",
-                          fontSize: "0.95rem",
-                        }}
-                      >
-                        📊 Semestres y Barras de Progreso General -{" "}
-                        {carrera.nombre}
-                      </h4>
-                      <div style={styles.semesterGrid}>
-                        {semestresLista.map((sem, idx) => {
-                          // Datos reales: alumnos del semestre y cuántos ya se evaluaron
-                          const delSemestre = expedientes.filter(
-                            (exp) =>
-                              exp.carrera === carrera.id && exp.semestre === sem,
-                          );
-                          const evaluados = delSemestre.filter((exp) => exp.nivel);
-                          const porcentajeProgreso = delSemestre.length
-                            ? Math.round((evaluados.length / delSemestre.length) * 100)
-                            : 0;
-                          // Se muestra el nivel más alto presente, para priorizar la atención
-                          const riskLevel = evaluados.some((x) => x.nivel === "Alto")
-                            ? "Alto"
-                            : evaluados.some((x) => x.nivel === "Medio")
-                              ? "Medio"
-                              : evaluados.length
-                                ? "Bajo"
-                                : "Sin datos";
-                          const color =
-                            riskLevel === "Alto"
-                              ? "#EF4444"
-                              : riskLevel === "Medio"
-                                ? "#F59E0B"
-                                : riskLevel === "Bajo"
-                                  ? "#10B981"
-                                  : "#9CA3AF";
-                          return (
-                            <div key={idx} style={styles.semesterCard}>
-                              <div
-                                style={{
-                                  display: "flex",
-                                  justifyContent: "space-between",
-                                  marginBottom: "0.2rem",
-                                }}
-                              >
-                                <strong
-                                  style={{
-                                    fontSize: "0.78rem",
-                                    color: "#4C1D95",
-                                  }}
-                                >
-                                  {sem}
-                                </strong>
-                                <span
-                                  style={{
-                                    fontSize: "0.7rem",
-                                    fontWeight: "700",
-                                    color: color,
-                                  }}
-                                >
-                                  {riskLevel}
-                                </span>
-                              </div>
-                              <div
-                                style={{
-                                  fontSize: "0.68rem",
-                                  color: "#6B7280",
-                                  marginBottom: "0.3rem",
-                                }}
-                              >
-                                Progreso: {porcentajeProgreso}% evaluado (
-                                {evaluados.length}/{delSemestre.length})
-                              </div>
-                              <div
-                                style={{
-                                  width: "100%",
-                                  height: "6px",
-                                  backgroundColor: "#E9D5FF",
-                                  borderRadius: "4px",
-                                  overflow: "hidden",
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    width: `${porcentajeProgreso}%`,
-                                    backgroundColor: color,
-                                    height: "100%",
-                                  }}
-                                ></div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div
-                        style={{
-                          marginTop: "1.5rem",
-                          borderTop: "1px solid #DDD6FE",
-                          paddingTop: "1rem",
-                        }}
-                      >
-                        <h4
-                          style={{
-                            margin: "0 0 0.5rem 0",
-                            color: "#4C1D95",
-                            fontSize: "0.95rem",
-                          }}
-                        >
-                          📂 Expedientes de Alumnos Registrados
-                        </h4>
-                        <table style={styles.table}>
-                          <thead>
-                            <tr
-                              style={{
-                                textAlign: "left",
-                                borderBottom: "1px solid #E9D5FF",
-                              }}
-                            >
-                              <th style={styles.th}>Alumno / Matrícula</th>
-                              <th style={styles.th}>Semestre</th>
-                              <th style={styles.th}>Contacto</th>
-                              <th style={styles.th}>Tutor Asignado</th>
-                              <th style={styles.th}>Estado</th>
-                              <th style={styles.th}>Acción PDF</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {alumnosDeCarrera.length > 0 ? (
-                              alumnosDeCarrera.map((exp) => (
-                                <tr key={exp.id}>
-                                  <td style={styles.td}>
-                                    <strong>{exp.nombre || exp.name}</strong>
-                                    <br />
-                                    <small style={{ color: "#7C3AED" }}>
-                                      {exp.matricula}
-                                    </small>
-                                  </td>
-                                  <td style={styles.td}>{exp.semestre}</td>
-                                  <td style={styles.td}>
-                                    {exp.telefono}
-                                    <br />
-                                    <small>{exp.email}</small>
-                                  </td>
-                                  <td style={styles.td}>{exp.tutor}</td>
-                                  <td style={styles.td}>
-                                    <span
-                                      style={{
-                                        ...styles.badgeTag,
-                                        backgroundColor:
-                                          exp.bgEstado || "#FEF3C7",
-                                        color: exp.colorEstado || "#D97706",
-                                      }}
-                                    >
-                                      {exp.estado}
-                                    </span>
-                                  </td>
-                                  <td style={styles.td}>
-                                    <button
-                                      onClick={() =>
-                                        alert(
-                                          `Descargando expediente clínico en PDF para ${exp.nombre || exp.name} (${exp.matricula})...`,
-                                        )
-                                      }
-                                      style={styles.pdfExpBtn}
-                                      title="Descargar PDF de este Expediente"
-                                    >
-                                      📥 PDF Alumno
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))
-                            ) : (
-                              <tr>
-                                <td
-                                  colSpan="6"
-                                  style={{
-                                    textAlign: "center",
-                                    padding: "1rem",
-                                    color: "#6B7280",
-                                    fontSize: "0.85rem",
-                                  }}
-                                >
-                                  No hay alumnos registrados en esta carrera con
-                                  los filtros actuales.
-                                </td>
-                              </tr>
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
+      <main style={styles.mainContent}>
+        {alumnoAbierto ? (
+          <ExpedienteAlumno
+            key={alumnoAbierto}
+            alumnoId={alumnoAbierto}
+            personal={personal}
+            onVolver={() => setAlumnoAbierto(null)}
+            onCambio={recargarPanel}
+          />
+        ) : vistaPanel === "resumen" ? (
+          <ResumenPanel
+            key={versionPanel}
+            onAbrirAlumno={abrirAlumno}
+            onIrAgenda={() => setVistaPanel("agenda")}
+          />
+        ) : vistaPanel === "carreras" ? (
+          <PanelCarreras
+            alumnos={alumnos}
+            busquedaGlobal={busquedaGlobal}
+            error={panelError}
+            onAbrirAlumno={abrirAlumno}
+          />
+        ) : vistaPanel === "agenda" ? (
+          <AgendaPersonal onAbrirAlumno={abrirAlumno} />
+        ) : (
+          <GestionPersonal
+            personal={personal}
+            esAdmin={esAdmin}
+            usuarioId={usuario?.id}
+            onCambio={recargarPanel}
+          />
+        )}
       </main>
     </div>
   );
 }
-
-const styles = {
-  errorBox: {
-    backgroundColor: "#FEE2E2",
-    color: "#991B1B",
-    border: "1px solid #FECACA",
-    borderRadius: "10px",
-    padding: "0.7rem 0.9rem",
-    fontSize: "0.85rem",
-    marginBottom: "0.75rem",
-  },
-  splashContainer: {
-    height: "100vh",
-    width: "100vw",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FAF7FF",
-    fontFamily: "'Segoe UI', Roboto, sans-serif",
-    position: "fixed",
-    top: 0,
-    left: 0,
-    zIndex: 9999,
-  },
-  brainPulse: { marginBottom: "1rem" },
-  splashPercentage: {
-    fontSize: "2.5rem",
-    color: "#6D28D9",
-    margin: "0.5rem 0",
-    fontWeight: "600",
-  },
-  progressBarTrack: {
-    width: "220px",
-    height: "6px",
-    backgroundColor: "#E9D5FF",
-    borderRadius: "10px",
-    overflow: "hidden",
-    marginBottom: "1rem",
-  },
-  progressBarFill: {
-    height: "100%",
-    backgroundColor: "#6D28D9",
-    transition: "width 0.15s ease",
-  },
-  splashSubtext: { color: "#7C3AED", fontSize: "0.85rem", opacity: 0.85 },
-  fullScreenWrapper: {
-    minHeight: "100vh",
-    width: "100vw",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FAF7FF",
-    fontFamily: "'Segoe UI', Roboto, sans-serif",
-    padding: "1.5rem",
-    boxSizing: "border-box",
-  },
-  card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: "24px",
-    padding: "2.25rem",
-    width: "100%",
-    maxWidth: "440px",
-    boxShadow: "0 20px 40px -15px rgba(109, 40, 217, 0.12)",
-    border: "1px solid #F3E8FF",
-  },
-  backBtn: {
-    background: "none",
-    border: "none",
-    cursor: "pointer",
-    marginBottom: "0.5rem",
-  },
-  backBtnText: { fontSize: "0.85rem", color: "#6D28D9", fontWeight: "600" },
-  header: { textAlign: "center", marginBottom: "1.25rem" },
-  iconBadge: {
-    width: "56px",
-    height: "56px",
-    backgroundColor: "#FAF7FF",
-    borderRadius: "18px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    margin: "0 auto 0.75rem auto",
-    border: "1px solid #E9D5FF",
-  },
-  title: {
-    fontSize: "1.6rem",
-    color: "#4C1D95",
-    margin: "0 0 0.3rem 0",
-    fontWeight: "700",
-  },
-  subtitle: { fontSize: "0.85rem", color: "#6B7280", margin: 0 },
-  roleSelector: {
-    display: "flex",
-    gap: "0.5rem",
-    marginBottom: "1rem",
-    backgroundColor: "#FAF7FF",
-    padding: "0.3rem",
-    borderRadius: "12px",
-    border: "1px solid #E9D5FF",
-  },
-  roleBtn: {
-    flex: 1,
-    padding: "0.5rem",
-    border: "none",
-    borderRadius: "8px",
-    cursor: "pointer",
-    fontWeight: "600",
-    fontSize: "0.85rem",
-  },
-  form: { display: "flex", flexDirection: "column", gap: "0.85rem" },
-  inputGroup: { display: "flex", flexDirection: "column", gap: "0.25rem" },
-  label: { fontSize: "0.78rem", fontWeight: "600", color: "#4C1D95" },
-  input: {
-    padding: "0.7rem 0.9rem",
-    borderRadius: "10px",
-    border: "1px solid #DDD6FE",
-    backgroundColor: "#FAF7FF",
-    fontSize: "0.88rem",
-    outline: "none",
-  },
-  submitBtn: {
-    marginTop: "0.5rem",
-    padding: "0.85rem",
-    backgroundColor: "#6D28D9",
-    color: "#FFFFFF",
-    border: "none",
-    borderRadius: "12px",
-    fontSize: "0.95rem",
-    fontWeight: "600",
-    cursor: "pointer",
-  },
-  toggleSection: { marginTop: "1rem", textAlign: "center" },
-  toggleText: { fontSize: "0.85rem", color: "#6B7280", margin: 0 },
-  toggleBtn: {
-    background: "none",
-    border: "none",
-    color: "#6D28D9",
-    fontWeight: "600",
-    cursor: "pointer",
-  },
-  dashboardContainer: {
-    minHeight: "100vh",
-    width: "100vw",
-    backgroundColor: "#FAF7FF",
-    fontFamily: "'Segoe UI', Roboto, sans-serif",
-    boxSizing: "border-box",
-  },
-  navbar: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "1rem 2rem",
-    backgroundColor: "#FFFFFF",
-    borderBottom: "1px solid #F3E8FF",
-  },
-  navBrand: { display: "flex", alignItems: "center", gap: "0.75rem" },
-  navTitle: { fontSize: "1.2rem", fontWeight: "700", color: "#4C1D95" },
-  navUser: { display: "flex", alignItems: "center", gap: "1rem" },
-  userName: { fontSize: "0.875rem", color: "#6B7280" },
-  logoutBtn: {
-    padding: "0.4rem 0.85rem",
-    backgroundColor: "#FAF7FF",
-    border: "1px solid #DDD6FE",
-    borderRadius: "8px",
-    color: "#6D28D9",
-    fontSize: "0.85rem",
-    cursor: "pointer",
-    fontWeight: "600",
-  },
-  mainContent: {
-    maxWidth: "950px",
-    margin: "2rem auto",
-    padding: "0 1rem",
-    display: "flex",
-    flexDirection: "column",
-    gap: "1.5rem",
-  },
-  carouselContainer: {
-    backgroundColor: "#F3E8FF",
-    borderRadius: "20px",
-    padding: "1.5rem",
-    border: "1px solid #E9D5FF",
-  },
-  slideCard: { display: "flex", alignItems: "flex-start", gap: "1rem" },
-  slideIcon: { fontSize: "2rem" },
-  slideTitle: { margin: "0 0 0.3rem 0", color: "#4C1D95", fontSize: "1.1rem" },
-  slideDesc: { margin: 0, color: "#6B7280", fontSize: "0.9rem" },
-  actionCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: "20px",
-    padding: "2rem",
-    border: "1px solid #F3E8FF",
-    boxShadow: "0 10px 25px -5px rgba(109, 40, 217, 0.05)",
-  },
-  actionHeader: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: "0.75rem",
-  },
-  actionTitle: { margin: 0, color: "#4C1D95", fontSize: "1.25rem" },
-  badgeTag: {
-    backgroundColor: "#FEF3C7",
-    color: "#D97706",
-    padding: "0.25rem 0.65rem",
-    borderRadius: "12px",
-    fontSize: "0.75rem",
-    fontWeight: "700",
-  },
-  actionText: {
-    color: "#6B7280",
-    fontSize: "0.9rem",
-    lineHeight: "1.4",
-    marginBottom: "1rem",
-  },
-  metaRow: {
-    display: "flex",
-    gap: "1.5rem",
-    fontSize: "0.85rem",
-    color: "#7C3AED",
-    fontWeight: "600",
-    marginBottom: "1.5rem",
-  },
-  startSurveyBtn: {
-    width: "100%",
-    padding: "0.9rem",
-    backgroundColor: "#6D28D9",
-    color: "#FFFFFF",
-    border: "none",
-    borderRadius: "12px",
-    fontSize: "1rem",
-    fontWeight: "600",
-    cursor: "pointer",
-  },
-  timerBadge: {
-    backgroundColor: "#F3E8FF",
-    color: "#6D28D9",
-    padding: "0.35rem 0.75rem",
-    borderRadius: "10px",
-    fontSize: "0.85rem",
-    fontWeight: "600",
-  },
-  surveyProgressHeader: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: "0.75rem",
-  },
-  blockTag: {
-    backgroundColor: "#FAF7FF",
-    color: "#6D28D9",
-    padding: "0.2rem 0.6rem",
-    borderRadius: "8px",
-    fontSize: "0.75rem",
-    fontWeight: "700",
-    border: "1px solid #E9D5FF",
-  },
-  questionText: {
-    fontSize: "1.15rem",
-    color: "#4C1D95",
-    margin: "1.25rem 0 1.25rem 0",
-    lineHeight: "1.4",
-  },
-  optionsGrid: {
-    display: "grid",
-    gridTemplateColumns: "1fr 1fr",
-    gap: "0.75rem",
-  },
-  optionBtn: {
-    padding: "0.9rem",
-    backgroundColor: "#FAF7FF",
-    border: "1px solid #DDD6FE",
-    borderRadius: "12px",
-    color: "#4C1D95",
-    fontWeight: "600",
-    cursor: "pointer",
-    textAlign: "center",
-  },
-  carrerasGrid: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "0.75rem",
-    marginTop: "0.5rem",
-  },
-  globoCarrera: {
-    display: "flex",
-    alignItems: "center",
-    gap: "1rem",
-    padding: "1rem 1.25rem",
-    borderRadius: "16px",
-    border: "1.5px solid #E9D5FF",
-    cursor: "pointer",
-    transition: "all 0.2s ease",
-  },
-  desplegableSemestres: {
-    backgroundColor: "#FAF7FF",
-    padding: "1.25rem",
-    borderRadius: "14px",
-    border: "1px solid #DDD6FE",
-    marginTop: "0.5rem",
-  },
-  semesterGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(3, 1fr)",
-    gap: "0.75rem",
-  },
-  semesterCard: {
-    backgroundColor: "#FFFFFF",
-    padding: "0.6rem 0.8rem",
-    borderRadius: "10px",
-    border: "1px solid #E9D5FF",
-  },
-  searchBarHeader: {
-    padding: "0.5rem 0.9rem",
-    borderRadius: "10px",
-    border: "1px solid #DDD6FE",
-    backgroundColor: "#FAF7FF",
-    fontSize: "0.85rem",
-    outline: "none",
-    width: "260px",
-  },
-  pdfBtn: {
-    padding: "0.4rem 0.75rem",
-    backgroundColor: "#7C3AED",
-    color: "#FFF",
-    border: "none",
-    borderRadius: "8px",
-    fontSize: "0.78rem",
-    fontWeight: "600",
-    cursor: "pointer",
-  },
-  pdfExpBtn: {
-    padding: "0.3rem 0.6rem",
-    backgroundColor: "#6D28D9",
-    color: "#FFF",
-    border: "none",
-    borderRadius: "6px",
-    fontSize: "0.72rem",
-    fontWeight: "600",
-    cursor: "pointer",
-  },
-  table: { width: "100%", borderCollapse: "collapse", marginTop: "0.5rem" },
-  th: { padding: "0.65rem", fontSize: "0.8rem", color: "#4C1D95" },
-  td: {
-    padding: "0.65rem",
-    fontSize: "0.82rem",
-    borderBottom: "1px solid #F3E8FF",
-    color: "#6B7280",
-  },
-};
